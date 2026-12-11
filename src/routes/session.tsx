@@ -69,7 +69,14 @@ function SessionPage() {
       // 1) Ask for the camera FIRST, directly from the click, before any slow loading.
       if (!window.isSecureContext) throw Object.assign(new Error("Camera needs an HTTPS page."), { name: "InsecureContextError" });
       if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error("navigator.mediaDevices.getUserMedia is not available in this browser/frame."), { name: "NotSupportedError" });
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 960 }, height: { ideal: 720 } }, audio: false });
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 960 }, height: { ideal: 720 } }, audio: false });
+      } catch (first) {
+        if (first instanceof Error && (first.name === "NotFoundError" || first.name === "OverconstrainedError")) {
+          stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        } else throw first;
+      }
       streamRef.current = stream;
       const video = videoRef.current;
       if (!video) throw Object.assign(new Error("Video element is not mounted."), { name: "VideoElementError" });
@@ -165,7 +172,8 @@ function SessionPage() {
       const name = e instanceof Error ? e.name : "Error";
       const msg = e instanceof Error ? e.message : String(e);
       const inFrame = window.self !== window.top;
-      setError(`${name}: ${msg}${inFrame && (name === "NotAllowedError" || name === "NotSupportedError") ? " — this page is inside a frame that may block the camera; open it in its own tab." : ""}`);
+      const hint = name === "NotFoundError" ? " — Chrome can't see any camera on this device. Check a webcam is plugged in/enabled, not used by another app, and allowed in Windows Settings → Privacy → Camera." : "";
+      setError(`${name}: ${msg}${hint}${inFrame && (name === "NotAllowedError" || name === "NotSupportedError") ? " — this page is inside a frame that may block the camera; open it in its own tab." : ""}`);
     }
   }
 
