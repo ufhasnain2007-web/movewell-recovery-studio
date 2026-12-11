@@ -66,9 +66,21 @@ function SessionPage() {
     setStatus("loading");
     setError("");
     try {
+      // 1) Ask for the camera FIRST, directly from the click, before any slow loading.
+      if (!window.isSecureContext) throw Object.assign(new Error("Camera needs an HTTPS page."), { name: "InsecureContextError" });
+      if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error("navigator.mediaDevices.getUserMedia is not available in this browser/frame."), { name: "NotSupportedError" });
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 960 }, height: { ideal: 720 } }, audio: false });
+      streamRef.current = stream;
+      const video = videoRef.current;
+      if (!video) throw Object.assign(new Error("Video element is not mounted."), { name: "VideoElementError" });
+      video.srcObject = stream;
+      video.muted = true;
+      await video.play();
+
+      // 2) Then load MediaPipe Pose.
       const vision = await import("@mediapipe/tasks-vision");
       const fileset = await vision.FilesetResolver.forVisionTasks(
-        "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest/wasm",
+        "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0/wasm",
       );
       const landmarker = await vision.PoseLandmarker.createFromOptions(fileset, {
         baseOptions: {
@@ -79,11 +91,6 @@ function SessionPage() {
         runningMode: "VIDEO",
         numPoses: 1,
       });
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 960, height: 720 }, audio: false });
-      streamRef.current = stream;
-      const video = videoRef.current!;
-      video.srcObject = stream;
-      await video.play();
 
       const s = initialRepState(exRef.current);
       repRef.current = s;
@@ -155,9 +162,10 @@ function SessionPage() {
     } catch (e) {
       stop();
       setStatus("error");
-      setError(e instanceof Error && e.name === "NotAllowedError"
-        ? "Camera access was blocked. Allow the camera in your browser and try again."
-        : `Could not start the camera session: ${e instanceof Error ? e.message : String(e)}`);
+      const name = e instanceof Error ? e.name : "Error";
+      const msg = e instanceof Error ? e.message : String(e);
+      const inFrame = window.self !== window.top;
+      setError(`${name}: ${msg}${inFrame && (name === "NotAllowedError" || name === "NotSupportedError") ? " — this page is inside a frame that may block the camera; open it in its own tab." : ""}`);
     }
   }
 
